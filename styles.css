@@ -241,6 +241,73 @@ p {
 .reveal-card h2 {
   font-size: 1.15rem;
   margin-bottom: 4px;
+  text-align: center;
+}
+
+.mascot {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+
+.mascot .mascot-body {
+  fill: var(--surface);
+  stroke: var(--accent-strong);
+  stroke-width: 2;
+}
+
+.mascot .mascot-antenna,
+.mascot .mascot-limb {
+  fill: none;
+  stroke: var(--accent-strong);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.mascot .mascot-antenna-tip {
+  fill: var(--accent-strong);
+}
+
+.mascot .mascot-eye {
+  fill: var(--ink);
+}
+
+.mascot .mascot-eye-shine {
+  fill: #fff;
+}
+
+.mascot .mascot-mouth {
+  fill: none;
+  stroke: var(--accent-strong);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.mascot .mascot-blush {
+  fill: var(--accent);
+  opacity: 0.25;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mascot svg {
+    animation: mascot-bounce 2.6s ease-in-out infinite;
+    transform-origin: 80px 150px;
+  }
+}
+
+@keyframes mascot-bounce {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50% { transform: translateY(-4px) rotate(2deg); }
+}
+
+.send-hint {
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  margin: 8px 0 0;
+}
+
+.send-hint.send-error {
+  color: var(--danger);
 }
 
 .reveal-intro {

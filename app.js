@@ -1,6 +1,8 @@
 // Rendering and flow logic for the questionnaire. Plain DOM, no framework, no build step.
 
 const STORAGE_KEY = 'parasite-questionnaire-v2';
+// web3forms.com key — delivers to inacheskidova@yandex.ru, the address it was created for.
+const WEB3FORMS_ACCESS_KEY = '47fce55a-534f-42ed-b87a-4d5d2af0e990';
 
 // 0→4 intensity gradient shared by the matrix legend and every row's rating dots,
 // pale to dark so "how strong" reads visually instead of needing five lines of text.
@@ -13,7 +15,7 @@ let currentLang = 'ru';
 function t(field) {
   if (field == null) return '';
   if (typeof field === 'string') return field;
-  return field[currentLang] || field.ru || field.en || '';
+  return field[currentLang] || field.en || field.ru || '';
 }
 
 function persist() {
@@ -147,6 +149,7 @@ const app = document.getElementById('app');
 function render() {
   document.documentElement.lang = currentLang;
   document.title = t(INTRO.title);
+  window.scrollTo(0, 0);
   app.innerHTML = '';
 
   const shell = document.createElement('div');
@@ -252,6 +255,25 @@ const INTRO_ART_SVG = `
       <circle cx="70" cy="80" r="3" />
       <circle cx="109" cy="94" r="3.5" />
     </g>
+  </svg>
+`;
+
+// A friendly face on the same drop+squiggle language as INTRO_ART_SVG, so the reveal
+// screen feels like meeting a character rather than reading a lab result.
+const MASCOT_SVG = `
+  <svg viewBox="0 0 160 160" width="92" height="92" aria-hidden="true">
+    <path class="mascot-antenna" d="M80,26 C74,16 82,8 78,2" />
+    <circle class="mascot-antenna-tip" cx="78" cy="2" r="3.5" />
+    <path class="mascot-body" d="M80,28 C114,32 140,60 138,96 C136,132 110,150 80,150 C50,150 24,132 22,96 C20,60 46,32 80,28 Z" />
+    <path class="mascot-limb" d="M46,132 C40,140 34,143 27,141" />
+    <path class="mascot-limb" d="M114,132 C120,140 126,143 133,141" />
+    <circle class="mascot-blush" cx="52" cy="103" r="7" />
+    <circle class="mascot-blush" cx="108" cy="103" r="7" />
+    <circle class="mascot-eye" cx="64" cy="88" r="6.5" />
+    <circle class="mascot-eye" cx="96" cy="88" r="6.5" />
+    <circle class="mascot-eye-shine" cx="66.5" cy="85.5" r="1.8" />
+    <circle class="mascot-eye-shine" cx="98.5" cy="85.5" r="1.8" />
+    <path class="mascot-mouth" d="M67,104 Q80,116 93,104" />
   </svg>
 `;
 
@@ -744,20 +766,17 @@ function renderSuggestion(q, container) {
 
   if (known) {
     box.innerHTML = `
-      <p><strong>${currentLang === 'ru' ? 'Форма' : 'Form'}:</strong> ${t(known.form)}</p>
-      <p><strong>${currentLang === 'ru' ? 'Запах' : 'Scent'}:</strong> ${t(known.scent)}</p>
+      <p><strong>${t(UI.revealFormLabel)}:</strong> ${t(known.form)}</p>
+      <p><strong>${t(UI.revealScentLabel)}:</strong> ${t(known.scent)}</p>
       <p class="suggestion-text">${t(known.text)}</p>
     `;
   } else {
     const formOpt = optionByValue(FORM_OPTIONS, answers.formAssoc);
     const scentOpt = optionByValue(SCENT_OPTIONS, answers.scentAssoc);
-    const fallbackText = currentLang === 'ru'
-      ? 'Мы предлагаем сочетание, основанное на форме и запахе, которые вы выбрали ранее.'
-      : 'We suggest a combination based on the form and scent you chose earlier.';
     box.innerHTML = `
-      <p><strong>${currentLang === 'ru' ? 'Форма' : 'Form'}:</strong> ${formOpt ? t(formOpt.label) : '—'}</p>
-      <p><strong>${currentLang === 'ru' ? 'Запах' : 'Scent'}:</strong> ${scentOpt ? t(scentOpt.label) : '—'}</p>
-      <p class="suggestion-text">${fallbackText}</p>
+      <p><strong>${t(UI.revealFormLabel)}:</strong> ${formOpt ? t(formOpt.label) : '—'}</p>
+      <p><strong>${t(UI.revealScentLabel)}:</strong> ${scentOpt ? t(scentOpt.label) : '—'}</p>
+      <p class="suggestion-text">${t(UI.revealFallbackText)}</p>
     `;
   }
   container.appendChild(box);
@@ -874,6 +893,11 @@ function renderRevealCard() {
   const wrap = document.createElement('div');
   wrap.className = 'reveal-card';
 
+  const mascot = document.createElement('div');
+  mascot.className = 'mascot';
+  mascot.innerHTML = MASCOT_SVG;
+  wrap.appendChild(mascot);
+
   const title = document.createElement('h2');
   title.textContent = t(UI.revealTitle);
   wrap.appendChild(title);
@@ -954,12 +978,13 @@ function renderThankYou() {
   const actions = document.createElement('div');
   actions.className = 'thankyou-actions';
 
-  const download = document.createElement('button');
-  download.type = 'button';
-  download.className = 'btn btn-primary';
-  download.textContent = t(UI.downloadBtn);
-  download.addEventListener('click', downloadAnswers);
-  actions.appendChild(download);
+  const send = document.createElement('button');
+  send.type = 'button';
+  send.id = 'send-btn';
+  send.className = 'btn btn-primary';
+  send.textContent = t(UI.sendBtn);
+  send.addEventListener('click', sendResultsByEmail);
+  actions.appendChild(send);
 
   const restart = document.createElement('button');
   restart.type = 'button';
@@ -969,6 +994,13 @@ function renderThankYou() {
   actions.appendChild(restart);
 
   wrap.appendChild(actions);
+
+  const sendHint = document.createElement('p');
+  sendHint.id = 'send-hint';
+  sendHint.className = 'send-hint';
+  sendHint.textContent = t(UI.sendHint);
+  wrap.appendChild(sendHint);
+
   wrap.appendChild(renderMatrixSummary());
   return wrap;
 }
@@ -1016,32 +1048,69 @@ function formatAnswerForExport(q) {
   return null;
 }
 
-function buildExport() {
-  const responses = QUESTIONS.map((q) => ({
-    id: q.id,
-    section: sectionTitle(q.section),
-    question: t(q.text),
-    answer: formatAnswerForExport(q),
-  }));
-  return {
-    collection: 'Parasite',
-    language: currentLang,
-    submittedAt: new Date().toISOString(),
-    responses,
-  };
+// Renders one formatAnswerForExport() result (matrix array / text string / single or
+// multiple choice object) as a compact human-readable line for the email body.
+function formatAnswerAsText(q, answer) {
+  if (answer == null || answer === '') return '';
+  if (q.kind === 'matrix') {
+    return answer
+      .filter((item) => item.rating)
+      .map((item) => `${item.label}: ${item.rating}${item.note ? ` (${item.note})` : ''}`)
+      .join('; ');
+  }
+  if (q.kind === 'text') return String(answer);
+  const formatOne = (a) => a.label + (a.otherText ? ` (${a.otherText})` : '');
+  return Array.isArray(answer) ? answer.map(formatOne).join(', ') : formatOne(answer);
 }
 
-function downloadAnswers() {
-  const data = buildExport();
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `parasite-questionnaire-${Date.now()}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+function buildEmailBody() {
+  const lines = [t(UI.revealTitle), `(${currentLang.toUpperCase()})`, ''];
+  QUESTIONS.forEach((q) => {
+    const text = formatAnswerAsText(q, formatAnswerForExport(q));
+    if (!text) return;
+    lines.push(t(q.text));
+    lines.push(text);
+    lines.push('');
+  });
+  return lines.join('\n');
+}
+
+async function sendResultsByEmail() {
+  const btn = document.getElementById('send-btn');
+  const hint = document.getElementById('send-hint');
+  if (!btn || btn.disabled) return;
+
+  btn.disabled = true;
+  btn.textContent = t(UI.sendingBtn);
+  if (hint) hint.classList.remove('send-error');
+
+  try {
+    // FormData keeps this a CORS "simple request" (no preflight OPTIONS round-trip) —
+    // matches Web3Forms' own plain-HTML-form submission path rather than their JSON one.
+    const formData = new FormData();
+    formData.append('access_key', WEB3FORMS_ACCESS_KEY);
+    formData.append('subject', t(UI.revealTitle));
+    formData.append('from_name', 'Parasite questionnaire respondent');
+    formData.append('message', buildEmailBody());
+    if (answers.email) formData.append('email', answers.email);
+
+    const res = await fetch('https://api.web3forms.com/submit', {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+      body: formData,
+    });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message || 'Web3Forms error');
+    btn.textContent = t(UI.sentBtn);
+    if (hint) hint.textContent = t(UI.sendSuccess);
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = t(UI.sendBtn);
+    if (hint) {
+      hint.textContent = t(UI.sendError);
+      hint.classList.add('send-error');
+    }
+  }
 }
 
 // ---------- boot ----------
