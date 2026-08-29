@@ -1149,34 +1149,61 @@ function paintSendStatus() {
   retrySlot.appendChild(retry);
 }
 
+/** Attempts made automatically before the respondent is shown an error and a retry button. */
+const SEND_ATTEMPTS = 3;
+/** Grows with the attempt number: 1.5s before the second try, 3s before the third. */
+const SEND_RETRY_DELAY_MS = 1500;
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// One submission attempt. Throws on anything short of a confirmed success, so the retry
+// loop treats a dead connection and a rejected submission the same way.
+async function postResults() {
+  // FormData keeps this a CORS "simple request" (no preflight OPTIONS round-trip) —
+  // matches Web3Forms' own plain-HTML-form submission path rather than their JSON one.
+  const formData = new FormData();
+  formData.append('access_key', WEB3FORMS_ACCESS_KEY);
+  formData.append('subject', t(UI.revealTitle));
+  formData.append('from_name', 'Parasite questionnaire respondent');
+  formData.append('message', buildEmailBody());
+  if (answers.email) formData.append('email', answers.email);
+
+  const res = await fetch('https://api.web3forms.com/submit', {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    body: formData,
+    // Nobody presses a button any more — the send starts on its own the moment the
+    // thank-you screen appears, so keepalive lets it finish even if the respondent
+    // closes the tab a second later.
+    keepalive: true,
+  });
+  const data = await res.json();
+  if (!data.success) throw new Error(data.message || 'Web3Forms error');
+}
+
 async function sendResults() {
   if (sendStatus === 'sending' || sendStatus === 'sent') return;
 
   sendStatus = 'sending';
   paintSendStatus();
 
-  try {
-    // FormData keeps this a CORS "simple request" (no preflight OPTIONS round-trip) —
-    // matches Web3Forms' own plain-HTML-form submission path rather than their JSON one.
-    const formData = new FormData();
-    formData.append('access_key', WEB3FORMS_ACCESS_KEY);
-    formData.append('subject', t(UI.revealTitle));
-    formData.append('from_name', 'Parasite questionnaire respondent');
-    formData.append('message', buildEmailBody());
-    if (answers.email) formData.append('email', answers.email);
-
-    const res = await fetch('https://api.web3forms.com/submit', {
-      method: 'POST',
-      headers: { Accept: 'application/json' },
-      body: formData,
-    });
-    const data = await res.json();
-    if (!data.success) throw new Error(data.message || 'Web3Forms error');
-    sendStatus = 'sent';
-    persist();
-  } catch (e) {
-    sendStatus = 'error';
+  for (let attempt = 1; attempt <= SEND_ATTEMPTS; attempt++) {
+    try {
+      await postResults();
+      sendStatus = 'sent';
+      persist();
+      paintSendStatus();
+      return;
+    } catch (e) {
+      // Stay in 'sending' between tries: a failure the loop can still recover from is
+      // not something to alarm the respondent with.
+      if (attempt < SEND_ATTEMPTS) await wait(SEND_RETRY_DELAY_MS * attempt);
+    }
   }
+
+  sendStatus = 'error';
   paintSendStatus();
 }
 
