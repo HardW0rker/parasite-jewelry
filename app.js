@@ -772,27 +772,35 @@ function renderCombobox(q, container) {
   container.appendChild(wrap);
 }
 
+/**
+ * The form/scent pair the questionnaire proposes for the respondent's main parasite:
+ * the curated SUGGESTIONS entry when the parasite is a known one, otherwise their own
+ * form/scent picks echoed back. Derived on the fly and never stored in `answers`, so
+ * both the suggestion screen and the emailed copy have to go through here to agree.
+ *
+ * @example resolveSuggestedCombination() // { form: 'Ветвящийся рост…', scent: 'Древесный…', text: 'Для финансовой тревоги…' }
+ */
+function resolveSuggestedCombination() {
+  const known = answers.mainParasite && SUGGESTIONS[answers.mainParasite];
+  if (known) return { form: t(known.form), scent: t(known.scent), text: t(known.text) };
+  const formOpt = optionByValue(FORM_OPTIONS, answers.formAssoc);
+  const scentOpt = optionByValue(SCENT_OPTIONS, answers.scentAssoc);
+  return {
+    form: formOpt ? t(formOpt.label) : '—',
+    scent: scentOpt ? t(scentOpt.label) : '—',
+    text: t(UI.revealFallbackText),
+  };
+}
+
 function renderSuggestion(q, container) {
-  const key = answers.mainParasite;
-  const known = key && SUGGESTIONS[key];
+  const suggested = resolveSuggestedCombination();
   const box = document.createElement('div');
   box.className = 'suggestion-box';
-
-  if (known) {
-    box.innerHTML = `
-      <p><strong>${t(UI.revealFormLabel)}:</strong> ${t(known.form)}</p>
-      <p><strong>${t(UI.revealScentLabel)}:</strong> ${t(known.scent)}</p>
-      <p class="suggestion-text">${t(known.text)}</p>
-    `;
-  } else {
-    const formOpt = optionByValue(FORM_OPTIONS, answers.formAssoc);
-    const scentOpt = optionByValue(SCENT_OPTIONS, answers.scentAssoc);
-    box.innerHTML = `
-      <p><strong>${t(UI.revealFormLabel)}:</strong> ${formOpt ? t(formOpt.label) : '—'}</p>
-      <p><strong>${t(UI.revealScentLabel)}:</strong> ${scentOpt ? t(scentOpt.label) : '—'}</p>
-      <p class="suggestion-text">${t(UI.revealFallbackText)}</p>
-    `;
-  }
+  box.innerHTML = `
+    <p><strong>${t(UI.revealFormLabel)}:</strong> ${suggested.form}</p>
+    <p><strong>${t(UI.revealScentLabel)}:</strong> ${suggested.scent}</p>
+    <p class="suggestion-text">${suggested.text}</p>
+  `;
   container.appendChild(box);
 
   renderChoice(q, container);
@@ -861,6 +869,19 @@ function renderMatrixSummary() {
   return wrap;
 }
 
+/**
+ * The respondent's main parasite as a display name, honouring the "other" free-text entry.
+ *
+ * @example resolveParasiteName() // 'Финансовая тревога'
+ */
+function resolveParasiteName() {
+  if (answers.mainParasite === 'other') {
+    return (answers.mainParasite_other || '').trim() || t(UI.otherOptionLabel);
+  }
+  const opt = optionByValue(PARASITE_OPTIONS, answers.mainParasite);
+  return opt ? t(opt.label) : t(UI.otherOptionLabel);
+}
+
 // Resolves a form/scent-style answer to its icon+label, honouring an "other" free-text
 // override and preferring the altForm/altScent correction over the original pick.
 function resolveChoiceDisplay(options, primaryId, altId, icons) {
@@ -921,17 +942,9 @@ function renderRevealCard() {
   intro.textContent = t(UI.revealIntro);
   wrap.appendChild(intro);
 
-  let parasiteIcon = '🪱';
-  let parasiteName = t(UI.otherOptionLabel);
-  if (answers.mainParasite === 'other') {
-    parasiteName = (answers.mainParasite_other || '').trim() || t(UI.otherOptionLabel);
-  } else {
-    const opt = optionByValue(PARASITE_OPTIONS, answers.mainParasite);
-    if (opt) {
-      parasiteName = t(opt.label);
-      parasiteIcon = PARASITE_ICONS[opt.value] || parasiteIcon;
-    }
-  }
+  const parasiteName = resolveParasiteName();
+  const parasiteOpt = optionByValue(PARASITE_OPTIONS, answers.mainParasite);
+  const parasiteIcon = (parasiteOpt && PARASITE_ICONS[parasiteOpt.value]) || '🪱';
 
   const header = document.createElement('div');
   header.className = 'reveal-header';
@@ -1073,15 +1086,45 @@ function formatAnswerAsText(q, answer) {
   return Array.isArray(answer) ? answer.map(formatOne).join(', ') : formatOne(answer);
 }
 
+// The reveal card as plain text. The portrait is assembled from the answers at render
+// time and never stored, so without this the email would carry the raw answers and none
+// of the result the respondent actually saw.
+function buildPortraitLines() {
+  const lines = [`${t(UI.revealParasiteLabel)}: ${resolveParasiteName()}`];
+
+  const formDisplay = resolveChoiceDisplay(FORM_OPTIONS, 'formAssoc', 'altForm', FORM_ICONS);
+  const scentDisplay = resolveChoiceDisplay(SCENT_OPTIONS, 'scentAssoc', 'altScent', SCENT_ICONS);
+  if (formDisplay) lines.push(`${t(UI.revealFormLabel)}: ${formDisplay.label}`);
+  if (scentDisplay) lines.push(`${t(UI.revealScentLabel)}: ${scentDisplay.label}`);
+
+  const suggestion = answers.mainParasite && SUGGESTIONS[answers.mainParasite];
+  lines.push(`${t(UI.revealNarrativeLabel)}: ${suggestion ? t(suggestion.text) : t(UI.revealFallbackText)}`);
+
+  const quote = (answers.oneSentence || '').trim();
+  if (quote) lines.push(`${t(UI.revealQuoteLabel)}: «${quote}»`);
+
+  return lines;
+}
+
 function buildEmailBody() {
   const lines = [t(UI.revealTitle), `(${currentLang.toUpperCase()})`, ''];
+  lines.push(...buildPortraitLines());
+  lines.push('', '——————————', t(UI.exportAnswersHeading), '');
+
   QUESTIONS.forEach((q) => {
     const text = formatAnswerAsText(q, formatAnswerForExport(q));
     if (!text) return;
     lines.push(t(q.text));
+    // [Cond] The verdict on its own ("отчасти — я бы изменил(а) форму") judges a
+    // combination that lives only in SUGGESTIONS, so the email has to carry it too.
+    if (q.kind === 'suggestion') {
+      const suggested = resolveSuggestedCombination();
+      lines.push(`${t(UI.exportSuggestedLabel)} — ${t(UI.revealFormLabel)}: ${suggested.form} / ${t(UI.revealScentLabel)}: ${suggested.scent}`);
+    }
     lines.push(text);
     lines.push('');
   });
+
   return lines.join('\n');
 }
 

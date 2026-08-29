@@ -70,6 +70,10 @@ const UI = {
   },
   revealFormLabel: { ru: 'Форма', en: 'Form', es: 'Forma' },
   revealScentLabel: { ru: 'Запах', en: 'Scent', es: 'Aroma' },
+  revealParasiteLabel: { ru: 'Главный паразит', en: 'Main parasite', es: 'Parásito principal' },
+  revealNarrativeLabel: { ru: 'Описание', en: 'Description', es: 'Descripción' },
+  exportSuggestedLabel: { ru: 'Предложенное сочетание', en: 'Suggested combination', es: 'Combinación sugerida' },
+  exportAnswersHeading: { ru: 'ОТВЕТЫ', en: 'ANSWERS', es: 'RESPUESTAS' },
   revealQuoteLabel: { ru: 'В ваших словах', en: 'In your words', es: 'En tus palabras' },
   revealFallbackText: {
     ru: 'Ваш паразит не уместился в наш список — он настолько свой, что ускользает от готовых образов.',
