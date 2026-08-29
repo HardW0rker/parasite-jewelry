@@ -33,9 +33,12 @@ const UI = {
     en: 'Your answers are saved in this browser.',
     es: 'Tus respuestas se han guardado en este navegador.',
   },
-  sendBtn: { ru: 'Отправить результаты', en: 'Send results', es: 'Enviar resultados' },
-  sendingBtn: { ru: 'Отправка…', en: 'Sending…', es: 'Enviando…' },
-  sentBtn: { ru: 'Отправлено ✓', en: 'Sent ✓', es: 'Enviado ✓' },
+  retryBtn: { ru: 'Отправить ещё раз', en: 'Send again', es: 'Enviar de nuevo' },
+  sendingHint: {
+    ru: 'Отправляем ваши ответы…',
+    en: 'Sending your answers…',
+    es: 'Enviando tus respuestas…',
+  },
   sendHint: {
     ru: 'Ваши ответы будут отправлены нам напрямую, без каких-либо действий с вашей стороны.',
     en: 'Your answers are sent to us directly — no extra steps on your side.',

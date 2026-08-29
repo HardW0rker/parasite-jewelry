@@ -11,6 +11,9 @@ const SCALE_COLORS = ['#efe3ca', '#ddc196', '#c79a5f', '#8f6435', '#4a3520'];
 let answers = {};
 let currentId = '__intro__';
 let currentLang = 'ru';
+// 'idle' | 'sending' | 'sent' | 'error' — the thank-you screen submits on its own, and
+// only 'idle' lets it fire, so a re-render never sends a second copy of the same run.
+let sendStatus = 'idle';
 
 function t(field) {
   if (field == null) return '';
@@ -20,7 +23,7 @@ function t(field) {
 
 function persist() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ answers, currentId, lang: currentLang }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ answers, currentId, lang: currentLang, sent: sendStatus === 'sent' }));
   } catch (e) {
     // localStorage unavailable (private mode, quota) — progress simply won't persist
   }
@@ -33,10 +36,12 @@ function restore() {
     const parsed = JSON.parse(raw);
     answers = parsed.answers || {};
     currentId = parsed.currentId || '__intro__';
+    sendStatus = parsed.sent ? 'sent' : 'idle';
     if (LANGS.includes(parsed.lang)) currentLang = parsed.lang;
   } catch (e) {
     answers = {};
     currentId = '__intro__';
+    sendStatus = 'idle';
   }
 }
 
@@ -44,6 +49,7 @@ function resetAll() {
   if (!confirm(t(UI.resetConfirm))) return;
   answers = {};
   currentId = '__intro__';
+  sendStatus = 'idle';
   try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
   render();
 }
@@ -178,6 +184,14 @@ function render() {
 
   shell.appendChild(stage);
   app.appendChild(shell);
+
+  // The thank-you screen has no send button — it submits itself as soon as it is mounted.
+  // Fires only from 'idle', so a language switch or a reload of a finished run repaints
+  // the status instead of resending.
+  if (currentId === '__done__') {
+    paintSendStatus();
+    if (sendStatus === 'idle') sendResults();
+  }
 }
 
 function renderHeader() {
@@ -978,14 +992,6 @@ function renderThankYou() {
   const actions = document.createElement('div');
   actions.className = 'thankyou-actions';
 
-  const send = document.createElement('button');
-  send.type = 'button';
-  send.id = 'send-btn';
-  send.className = 'btn btn-primary';
-  send.textContent = t(UI.sendBtn);
-  send.addEventListener('click', sendResultsByEmail);
-  actions.appendChild(send);
-
   const restart = document.createElement('button');
   restart.type = 'button';
   restart.className = 'btn btn-ghost';
@@ -998,8 +1004,12 @@ function renderThankYou() {
   const sendHint = document.createElement('p');
   sendHint.id = 'send-hint';
   sendHint.className = 'send-hint';
-  sendHint.textContent = t(UI.sendHint);
   wrap.appendChild(sendHint);
+
+  const retrySlot = document.createElement('div');
+  retrySlot.id = 'send-retry';
+  retrySlot.className = 'thankyou-actions';
+  wrap.appendChild(retrySlot);
 
   wrap.appendChild(renderMatrixSummary());
   return wrap;
@@ -1075,14 +1085,32 @@ function buildEmailBody() {
   return lines.join('\n');
 }
 
-async function sendResultsByEmail() {
-  const btn = document.getElementById('send-btn');
+// Paints sendStatus onto the thank-you screen: the hint line, plus a retry button that
+// exists only while the last automatic attempt is failed.
+function paintSendStatus() {
   const hint = document.getElementById('send-hint');
-  if (!btn || btn.disabled) return;
+  const retrySlot = document.getElementById('send-retry');
+  if (!hint || !retrySlot) return;
 
-  btn.disabled = true;
-  btn.textContent = t(UI.sendingBtn);
-  if (hint) hint.classList.remove('send-error');
+  const HINTS = { idle: UI.sendHint, sending: UI.sendingHint, sent: UI.sendSuccess, error: UI.sendError };
+  hint.textContent = t(HINTS[sendStatus]);
+  hint.classList.toggle('send-error', sendStatus === 'error');
+
+  retrySlot.innerHTML = '';
+  if (sendStatus !== 'error') return;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn btn-primary';
+  retry.textContent = t(UI.retryBtn);
+  retry.addEventListener('click', sendResults);
+  retrySlot.appendChild(retry);
+}
+
+async function sendResults() {
+  if (sendStatus === 'sending' || sendStatus === 'sent') return;
+
+  sendStatus = 'sending';
+  paintSendStatus();
 
   try {
     // FormData keeps this a CORS "simple request" (no preflight OPTIONS round-trip) —
@@ -1101,16 +1129,12 @@ async function sendResultsByEmail() {
     });
     const data = await res.json();
     if (!data.success) throw new Error(data.message || 'Web3Forms error');
-    btn.textContent = t(UI.sentBtn);
-    if (hint) hint.textContent = t(UI.sendSuccess);
+    sendStatus = 'sent';
+    persist();
   } catch (e) {
-    btn.disabled = false;
-    btn.textContent = t(UI.sendBtn);
-    if (hint) {
-      hint.textContent = t(UI.sendError);
-      hint.classList.add('send-error');
-    }
+    sendStatus = 'error';
   }
+  paintSendStatus();
 }
 
 // ---------- boot ----------
